@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { ProcessSandbox } from './processRunner';
 import {
+  FailureEvidence,
   JudgeJobPayload,
   JudgeExecutionResult,
   ISampleRunResponse,
@@ -49,11 +50,13 @@ export async function evaluateSubmission(
     let maxTimeMs = 0;
     let maxMemoryKb = 0;
     let passedCount = 0;
+    let sampleIndex = 0;
 
     // 3. Sequential Test Case Execution with Fail-Fast (Decision R1)
     for (let i = 0; i < testCases.length; i++) {
       const tc = testCases[i];
       const testCaseNumber = i + 1;
+      if (tc.isSample) sampleIndex++;
 
       const runRes = await sandbox.runTestCase(
         tc.input,
@@ -66,11 +69,30 @@ export async function evaluateSubmission(
       maxTimeMs = Math.max(maxTimeMs, metrics.cpuTimeMs);
       maxMemoryKb = Math.max(maxMemoryKb, metrics.maxRssKb);
 
+      const failure = (verdict: Verdict): FailureEvidence => {
+        if (!tc.isSample) return { caseKind: 'hidden' };
+        return {
+          caseKind: 'sample',
+          sample: {
+            caseIndex: sampleIndex,
+            input: tc.input,
+            expectedOutput: tc.output,
+            actualOutput: runRes.actualOutput,
+            executionTimeMs: metrics.cpuTimeMs,
+            memoryUsedKb: metrics.maxRssKb,
+            verdict,
+            passed: false,
+            error: runRes.stderr || undefined,
+          },
+        };
+      };
+
       // Check Container OOM Kill (Docker killed container with exit 137 / SIGKILL)
       if (runRes.isOomKilled || metrics.exitCode === 137 || metrics.processExitStatus === 137) {
         return {
           submissionId,
           verdict: Verdicts.MEMORY_LIMIT_EXCEEDED,
+          failure: failure(Verdicts.MEMORY_LIMIT_EXCEEDED),
           executionTime: maxTimeMs,
           memoryUsed: Math.max(maxMemoryKb, memoryLimitKb),
           failedTestCaseNumber: testCaseNumber,
@@ -88,6 +110,7 @@ export async function evaluateSubmission(
         return {
           submissionId,
           verdict: Verdicts.TIME_LIMIT_EXCEEDED,
+          failure: failure(Verdicts.TIME_LIMIT_EXCEEDED),
           executionTime: Math.max(maxTimeMs, timeLimitMs),
           memoryUsed: maxMemoryKb,
           failedTestCaseNumber: testCaseNumber,
@@ -101,6 +124,7 @@ export async function evaluateSubmission(
         return {
           submissionId,
           verdict: Verdicts.MEMORY_LIMIT_EXCEEDED,
+          failure: failure(Verdicts.MEMORY_LIMIT_EXCEEDED),
           executionTime: maxTimeMs,
           memoryUsed: maxMemoryKb,
           failedTestCaseNumber: testCaseNumber,
@@ -111,14 +135,10 @@ export async function evaluateSubmission(
 
       // Check Runtime Error (non-zero process exit or abnormal signal)
       if (metrics.exitCode !== 0 || metrics.processExitStatus !== 0) {
-        const runtimeErrOutput = runRes.stderr?.trim()
-          ? runRes.stderr.slice(0, 16384).trim()
-          : `Process exited with code ${metrics.exitCode || metrics.processExitStatus}`;
-
         return {
           submissionId,
           verdict: Verdicts.RUNTIME_ERROR,
-          compileOutput: runtimeErrOutput,
+          failure: failure(Verdicts.RUNTIME_ERROR),
           executionTime: maxTimeMs,
           memoryUsed: maxMemoryKb,
           failedTestCaseNumber: testCaseNumber,
@@ -139,6 +159,7 @@ export async function evaluateSubmission(
         return {
           submissionId,
           verdict: Verdicts.INTERNAL_ERROR,
+          failure: failure(Verdicts.INTERNAL_ERROR),
           compileOutput: `Judge sandbox produced no execution metrics for test case ${testCaseNumber}.`,
           executionTime: 0,
           memoryUsed: 0,
@@ -154,6 +175,7 @@ export async function evaluateSubmission(
         return {
           submissionId,
           verdict: Verdicts.WRONG_ANSWER,
+          failure: failure(Verdicts.WRONG_ANSWER),
           executionTime: maxTimeMs,
           memoryUsed: maxMemoryKb,
           failedTestCaseNumber: testCaseNumber,

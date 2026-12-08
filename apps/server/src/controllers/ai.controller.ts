@@ -99,7 +99,9 @@ export async function requestHint(
       code: solution.code,
       language: solution.language,
       verdict: solution.verdict,
-      compileOutput: solution.compileOutput,
+      compileOutput: solution.verdict === Verdicts.COMPILATION_ERROR
+        ? solution.compileOutput
+        : solution.failure?.sample?.error,
     });
 
     res.status(200).json({

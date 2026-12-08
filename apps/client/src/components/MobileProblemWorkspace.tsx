@@ -1,3 +1,4 @@
+import { SubmissionFeedback, SampleFeedback } from './JudgeFeedback';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
@@ -15,7 +16,7 @@ import {
   Verdicts,
   ISubmissionResponse,
   ISubmissionHistoryItem,
-  ISampleCaseResult,
+  ISampleRunResponse,
 } from '@entropy-oj/shared';
 import { StatefulButton, ButtonState } from './motion/button/stateful';
 import { Tabs } from './motion/tabs';
@@ -83,12 +84,12 @@ export interface MobileProblemWorkspaceProps {
   // Live results
   activeSubmission: ISubmissionResponse | null;
   submissionTimeoutMsg: string | null;
-  sampleResults: ISampleCaseResult[];
+  sampleRun: ISampleRunResponse | null;
+  runError: string | null;
   activeCaseIndex: number;
   setActiveCaseIndex: (idx: number) => void;
   resultView: 'submission' | 'sample';
   currentSampleCase?: any;
-  currentResultCase?: any;
   copiedInputIdx: number | null;
   handleCopyInput: (text: string, idx: number) => void;
   // Console tabs
@@ -148,12 +149,12 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
   handleSubmitCode,
   activeSubmission,
   submissionTimeoutMsg,
-  sampleResults,
+  sampleRun,
+  runError,
   activeCaseIndex,
   setActiveCaseIndex,
   resultView,
   currentSampleCase,
-  currentResultCase,
   copiedInputIdx,
   handleCopyInput,
   consoleTab,
@@ -790,62 +791,12 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                       <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 0.6rem', color: 'var(--accent-cyan)' }} />
                       <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>Running sample test cases...</p>
                     </div>
+                  ) : runError || (!activeSubmission && submissionTimeoutMsg && resultView === 'submission') ? (
+                    <p role="alert">{runError || submissionTimeoutMsg}</p>
                   ) : activeSubmission ? (
                     /* Submission Result Card */
                     <div>
-                      {/* Post-Submission AI Summary Banner */}
-                      {activeSubmission.verdict !== Verdicts.PENDING && (
-                        <div
-                          style={{
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-faint)',
-                            borderRadius: 'var(--radius-sm)',
-                            padding: '0.4rem 0.65rem',
-                            marginBottom: '0.75rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.45rem',
-                            fontSize: '0.72rem',
-                            color: 'var(--text-secondary)',
-                            animation: 'fadeInDown 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-                          }}
-                        >
-                          {activeSubmission.verdict === Verdicts.ACCEPTED ? (
-                            <>
-                              <EntropyAiIcon size={12} style={{ color: 'var(--verdict-ac)', flexShrink: 0 }} />
-                              <span>
-                                {activeSubmission.classification
-                                  ? `Your ${activeSubmission.classification.approach} approach runs in ${activeSubmission.classification.timeComplexity} time.`
-                                  : 'Accepted — classify your algorithmic approach below.'}
-                              </span>
-                            </>
-                          ) : activeSubmission.verdict === Verdicts.WRONG_ANSWER ? (
-                            <>
-                              <Lightbulb size={12} style={{ color: 'var(--verdict-wa)', flexShrink: 0 }} />
-                              <span>
-                                {activeSubmission.failedTestCaseNumber
-                                  ? `Failed on test case #${activeSubmission.failedTestCaseNumber}. Socratic hint available below.`
-                                  : 'Failed on test case. Socratic hint available below.'}
-                              </span>
-                            </>
-                          ) : activeSubmission.verdict === Verdicts.TIME_LIMIT_EXCEEDED ? (
-                            <>
-                              <Lightbulb size={12} style={{ color: 'var(--verdict-tle)', flexShrink: 0 }} />
-                              <span>Time limit exceeded. Get an AI hint below to identify optimizations.</span>
-                            </>
-                          ) : activeSubmission.verdict === Verdicts.COMPILATION_ERROR ? (
-                            <>
-                              <Lightbulb size={12} style={{ color: 'var(--verdict-wa)', flexShrink: 0 }} />
-                              <span>Compilation error detected. Request a debug hint below for guidance.</span>
-                            </>
-                          ) : (
-                            <>
-                              <Lightbulb size={12} style={{ color: 'var(--verdict-wa)', flexShrink: 0 }} />
-                              <span>Runtime error detected. Request a debug hint below for guidance.</span>
-                            </>
-                          )}
-                        </div>
-                      )}
+                      <SubmissionFeedback result={activeSubmission} limits={problem} />
 
                       <div
                         style={{
@@ -1014,7 +965,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                           )}
 
                           {/* Non-AC: Socratic Debug Copilot */}
-                          {activeSubmission.verdict !== Verdicts.ACCEPTED && (
+                          {activeSubmission.verdict !== Verdicts.ACCEPTED && activeSubmission.verdict !== Verdicts.INTERNAL_ERROR && (
                             <div>
                               {!hintState.hint && !hintState.loading && (
                                 <button
@@ -1131,100 +1082,9 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : sampleResults.length > 0 ? (
-                    /* Sample Run Results Diff */
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-                        {sampleResults.map((sr, idx) => (
-                          <button
-                            key={sr.caseIndex}
-                            onClick={() => setActiveCaseIndex(idx)}
-                            className={`case-pill-btn ${activeCaseIndex === idx ? 'active' : ''} ${sr.passed ? 'passed' : 'failed'}`}
-                            style={{ fontSize: '0.72rem', padding: '0.2rem 0.55rem' }}
-                          >
-                            <span>Case {sr.caseIndex}</span>
-                            {sr.passed ? (
-                              <Check size={11} style={{ color: 'var(--verdict-ac)' }} />
-                            ) : (
-                              <XCircle size={11} style={{ color: 'var(--verdict-wa)' }} />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-
-                      {currentResultCase && (
-                        <div style={{ padding: '0.75rem', background: '#080808', border: '1px solid var(--border-medium)', borderRadius: 'var(--radius-sm)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-                            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                              Case {currentResultCase.caseIndex} Result
-                            </span>
-                            <span
-                              className={`badge ${currentResultCase.passed ? 'badge-easy' : 'badge-hard'}`}
-                              style={{ padding: '0.1rem 0.35rem', fontSize: '0.62rem' }}
-                            >
-                              {currentResultCase.passed ? 'Passed' : 'Failed'}
-                            </span>
-                          </div>
-
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>Input:</div>
-                          <pre
-                            style={{
-                              fontSize: '0.72rem',
-                              background: '#000000',
-                              border: '1px solid var(--border-subtle)',
-                              padding: '0.35rem 0.5rem',
-                              borderRadius: 'var(--radius-xs)',
-                              color: 'var(--text-primary)',
-                              fontFamily: 'var(--font-mono)',
-                              marginBottom: '0.4rem',
-                              maxHeight: '75px',
-                              overflowX: 'auto',
-                              overflowY: 'auto',
-                            }}
-                          >
-                            {currentResultCase.input}
-                          </pre>
-
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>Your Output:</div>
-                          <pre
-                            style={{
-                              fontSize: '0.72rem',
-                              background: '#000000',
-                              border: '1px solid var(--border-subtle)',
-                              padding: '0.35rem 0.5rem',
-                              borderRadius: 'var(--radius-xs)',
-                              color: currentResultCase.passed ? 'var(--verdict-ac)' : 'var(--verdict-wa)',
-                              fontFamily: 'var(--font-mono)',
-                              marginBottom: '0.4rem',
-                              maxHeight: '75px',
-                              overflowX: 'auto',
-                              overflowY: 'auto',
-                            }}
-                          >
-                            {currentResultCase.actualOutput || '<empty>'}
-                          </pre>
-
-                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>Expected Output:</div>
-                          <pre
-                            style={{
-                              fontSize: '0.72rem',
-                              background: '#000000',
-                              border: '1px solid var(--border-subtle)',
-                              padding: '0.35rem 0.5rem',
-                              borderRadius: 'var(--radius-xs)',
-                              color: 'var(--text-muted)',
-                              fontFamily: 'var(--font-mono)',
-                              maxHeight: '75px',
-                              overflowX: 'auto',
-                              overflowY: 'auto',
-                            }}
-                          >
-                            {currentResultCase.expectedOutput}
-                          </pre>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
+                  ) : sampleRun ? (
+                      <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
+                    ) : (
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', textAlign: 'center', padding: '1.5rem 0' }}>
                       Click <strong>"Run Samples"</strong> to test code, or <strong>"Submit Solution"</strong> for full evaluation.
                     </div>

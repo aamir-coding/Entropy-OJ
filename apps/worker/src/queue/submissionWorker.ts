@@ -18,6 +18,7 @@ interface ISolutionDoc extends Document {
   code: string;
   language: string;
   verdict: Verdict;
+  failure?: import('@entropy-oj/shared').FailureEvidence;
   compileOutput?: string;
   executionTime?: number;
   memoryUsed?: number;
@@ -55,6 +56,7 @@ const solutionSchema = new Schema<ISolutionDoc>(
     code: { type: String, required: true },
     language: { type: String, enum: ALL_SUPPORTED_LANGUAGES, required: true },
     verdict: { type: String, enum: ALL_VERDICTS, default: Verdicts.PENDING },
+    failure: { type: Schema.Types.Mixed },
     compileOutput: { type: String },
     executionTime: { type: Number },
     memoryUsed: { type: Number },
@@ -207,6 +209,7 @@ export function createSubmissionWorker(): Worker<JudgeJobPayload> {
         const updateFields = {
           verdict: result.verdict,
           compileOutput: result.compileOutput,
+          failure: result.failure,
           executionTime: result.executionTime,
           memoryUsed: result.memoryUsed,
           failedTestCaseNumber: result.failedTestCaseNumber,

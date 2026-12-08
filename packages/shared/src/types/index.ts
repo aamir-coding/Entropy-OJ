@@ -133,7 +133,13 @@ export interface ISolutionProblemPopulated {
 }
 
 /** Unpopulated storage entity directly reflecting Mongoose schema (Medium 5) */
+export interface FailureEvidence {
+  caseKind: 'sample' | 'hidden';
+  sample?: ISampleCaseResult;
+}
+
 export interface ISolutionRaw {
+  failure?: FailureEvidence;
   _id: string;
   user: string;
   problem: string;
@@ -160,6 +166,7 @@ export interface ISolutionPopulated extends Omit<ISolutionRaw, 'user' | 'problem
 export type ISolution = ISolutionRaw | ISolutionPopulated;
 
 export interface ISubmissionResponse {
+  failure?: FailureEvidence;
   submissionId: string;
   verdict: Verdict;
   /** @deprecated Use `verdict` instead. */
@@ -220,6 +227,7 @@ export interface TestCaseExecutionResult extends IBaseTestCaseResult {
 }
 
 export interface JudgeExecutionResult {
+  failure?: FailureEvidence;
   submissionId: string;
   verdict: Verdict;
   compileOutput?: string;
