@@ -1,3 +1,4 @@
+import { CustomInput, CustomResult } from '../components/CustomInput';
 import { SubmissionFeedback, SampleFeedback } from '../components/JudgeFeedback';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
@@ -21,7 +22,7 @@ import {
   Verdicts,
   ISubmissionResponse,
   ISubmissionHistoryItem,
-  ISampleCaseResult,
+  ICustomRunResponse,
   ISampleRunResponse,
 } from '@entropy-oj/shared';
 import { StatefulButton, ButtonState } from '../components/motion/button/stateful';
@@ -32,7 +33,6 @@ import {
   Send,
   RotateCcw,
   CheckCircle2,
-  XCircle,
   Clock,
   HardDrive,
   Terminal,
@@ -165,8 +165,8 @@ export const ProblemDetailPage: React.FC = () => {
 
   // Console / Testcase Navigation State
   const [isConsoleCollapsed, setIsConsoleCollapsed] = useState(false);
-  const [consoleTab, setConsoleTab] = useState<'testcases' | 'results' | 'compiler'>('testcases');
-  const [resultView, setResultView] = useState<'submission' | 'sample'>('sample');
+  const [consoleTab, setConsoleTab] = useState<'testcases' | 'custom' | 'results' | 'compiler'>('testcases');
+  const [resultView, setResultView] = useState<'submission' | 'sample' | 'custom'>('sample');
   const [activeCaseIndex, setActiveCaseIndex] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [sampleRunning, setSampleRunning] = useState(false);
@@ -177,6 +177,8 @@ export const ProblemDetailPage: React.FC = () => {
   // Live Submission Result
   const [activeSubmission, setActiveSubmission] = useState<ISubmissionResponse | null>(null);
   const [submissionTimeoutMsg, setSubmissionTimeoutMsg] = useState<string | null>(null);
+  const [customInput, setCustomInput] = useState('');
+  const [customResult, setCustomResult] = useState<{ input: string; result: ICustomRunResponse } | null>(null);
   const [sampleRun, setSampleRun] = useState<ISampleRunResponse | null>(null);
 
   // AI Socratic Debug Hint State
@@ -321,6 +323,8 @@ export const ProblemDetailPage: React.FC = () => {
     }
     setActivePollingId(null);
     setActiveSubmission(null);
+    setCustomInput('');
+    setCustomResult(null);
     setSampleRun(null);
     setSampleRunError(null);
     setSubmissionTimeoutMsg(null);
@@ -413,7 +417,7 @@ export const ProblemDetailPage: React.FC = () => {
     }
   };
 
-  const handleOpenConsoleTab = (tab: 'testcases' | 'results' | 'compiler') => {
+  const handleOpenConsoleTab = (tab: 'testcases' | 'custom' | 'results' | 'compiler') => {
     setConsoleTab(tab);
     const panel = consolePanelRef.current;
     if (panel && (isConsoleCollapsed || panel.isCollapsed())) {
@@ -471,8 +475,9 @@ export const ProblemDetailPage: React.FC = () => {
   };
 
   // Real "Run Samples" using live backend evaluation (Issue C-2: Explicit view state & activeSubmission reset)
-  const handleRunSampleCases = async () => {
-    if (!problem || isCodeEmpty) return;
+  const handleRun = async (mode: 'sample' | 'custom') => {
+    if (!user) { openAuthModal('login'); return; }
+    if (!problem || isCodeEmpty || submitting || sampleRunning) return;
     if (sampleAbortControllerRef.current) {
       sampleAbortControllerRef.current.abort();
     }
@@ -480,10 +485,15 @@ export const ProblemDetailPage: React.FC = () => {
     sampleAbortControllerRef.current = controller;
     const targetProblemCode = problemCodeParam;
 
-    setResultView('sample');
+    pollingAbortControllerRef.current?.abort();
+    if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+    setResultView(mode);
+    setCustomResult(null);
+    setSampleRun(null);
+    setSubmissionTimeoutMsg(null);
     setActiveSubmission(null);
     setSampleRunning(true);
-    setRunButtonState('loading');
+    setRunButtonState(mode === 'sample' ? 'loading' : 'idle');
     setSampleRunError(null);
     handleOpenConsoleTab('results');
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -492,25 +502,30 @@ export const ProblemDetailPage: React.FC = () => {
 
     try {
       const res = await api.post(
-        '/submissions/run',
+        mode === 'custom' ? '/submissions/run-custom' : '/submissions/run',
         {
           problemId: problem._id,
           language,
           code: editorCode,
+          ...(mode === 'custom' ? { customInput } : {}),
         },
         { signal: controller.signal }
       );
 
-      if (res.data.success && isMountedRef.current && activeProblemCodeRef.current === targetProblemCode) {
-        const runResponse: ISampleRunResponse = res.data.data;
-        setSampleRun(runResponse);
-        setActiveCaseIndex(Math.max(0, runResponse.sampleResults.findIndex(item => !item.passed)));
-        setRunButtonState(runResponse.verdict === Verdicts.ACCEPTED ? 'success' : 'error');
+      if (res.data.success && !controller.signal.aborted && isMountedRef.current && activeProblemCodeRef.current === targetProblemCode) {
+        if (mode === 'custom') {
+          const result: ICustomRunResponse = res.data.data;
+          setCustomResult({ input: customInput, result });
+          setRunButtonState('idle');
+        } else {
+          const run: ISampleRunResponse = res.data.data;
+          setSampleRun(run);
+          setActiveCaseIndex(Math.max(0, run.sampleResults.findIndex(item => !item.passed)));
+          setRunButtonState(run.verdict === Verdicts.ACCEPTED ? 'success' : 'error');
+        }
         setTimeout(() => {
-          if (isMountedRef.current) setRunButtonState('idle');
+          if (isMountedRef.current && !controller.signal.aborted) setRunButtonState('idle');
         }, 2500);
-
-
       }
     } catch (err: any) {
       if (controller.signal.aborted || err?.name === 'CanceledError' || err?.name === 'AbortError' || activeProblemCodeRef.current !== targetProblemCode) return;
@@ -519,7 +534,7 @@ export const ProblemDetailPage: React.FC = () => {
         setSampleRunError(err.message || 'Sample test run failed.');
         setRunButtonState('error');
         setTimeout(() => {
-          if (isMountedRef.current) setRunButtonState('idle');
+          if (isMountedRef.current && !controller.signal.aborted) setRunButtonState('idle');
         }, 2500);
       }
     } finally {
@@ -528,6 +543,8 @@ export const ProblemDetailPage: React.FC = () => {
       }
     }
   };
+
+  const handleRunSampleCases = () => handleRun('sample');
 
   // Poll submission status until resolved (Critical 1: In-flight cancellation & problem matching)
   const startPollingSubmission = (submissionId: string) => {
@@ -661,11 +678,13 @@ export const ProblemDetailPage: React.FC = () => {
       return;
     }
 
-    if (!problem || isCodeEmpty) return;
+    if (!problem || isCodeEmpty || sampleRunning || submitting) return;
+    const targetProblem = problemCodeParam;
 
     try {
       setIsProblemSolved(false);
       setSampleRunError(null);
+      setCustomResult(null);
       setResultView('submission');
       setSampleRun(null);
       setSubmitting(true);
@@ -686,14 +705,14 @@ export const ProblemDetailPage: React.FC = () => {
         code: editorCode,
       });
 
-      if (res.data.success && isMountedRef.current) {
+      if (res.data.success && isMountedRef.current && activeProblemCodeRef.current === targetProblem) {
         const subData = res.data.data;
         setActiveSubmission(subData);
         startPollingSubmission(subData.submissionId);
       }
     } catch (err: any) {
       console.error('Submission failed:', err);
-      if (isMountedRef.current) {
+      if (isMountedRef.current && activeProblemCodeRef.current === targetProblem) {
         setSubmitting(false);
         setSubmitButtonState('error');
         setTimeout(() => {
@@ -751,6 +770,9 @@ export const ProblemDetailPage: React.FC = () => {
   const diffClass =
     problem.difficulty === 'Easy' ? 'badge-easy' : problem.difficulty === 'Medium' ? 'badge-medium' : 'badge-hard';
 
+  const customEditor = <CustomInput value={customInput} change={setCustomInput} run={() => handleRun('custom')}
+    disabled={sampleRunning || submitting || isCodeEmpty} />;
+  const customOutput = customResult && <CustomResult result={customResult.result} input={customResult.input} />;
   const currentSampleCase = problem.sampleCases[activeCaseIndex] || problem.sampleCases[0];
 
   return (
@@ -797,6 +819,8 @@ export const ProblemDetailPage: React.FC = () => {
           handleSubmitCode={handleSubmitCode}
           activeSubmission={activeSubmission}
           submissionTimeoutMsg={submissionTimeoutMsg}
+          customEditor={customEditor}
+          customOutput={customOutput}
           sampleRun={sampleRun}
           runError={sampleRunError}
           activeCaseIndex={activeCaseIndex}
@@ -927,7 +951,7 @@ export const ProblemDetailPage: React.FC = () => {
           <StatefulButton
             id="submit-solution-btn"
             onClick={handleSubmitCode}
-            disabled={submitting || isCodeEmpty}
+            disabled={submitting || sampleRunning || isCodeEmpty}
             state={submitButtonState}
             loadingText="Evaluating..."
             successText="Accepted"
@@ -1434,6 +1458,7 @@ export const ProblemDetailPage: React.FC = () => {
                     <Tabs
                       tabs={[
                         { id: 'testcases', label: 'Sample Cases', icon: <FileCode size={13} /> },
+                        { id: 'custom', label: 'Custom input', icon: <Terminal size={12} /> },
                         { id: 'results', label: 'Verdict & Results', icon: <Terminal size={13} /> },
                         ...(activeSubmission?.compileOutput
                           ? [
@@ -1447,7 +1472,7 @@ export const ProblemDetailPage: React.FC = () => {
                           : []),
                       ]}
                       activeId={isConsoleCollapsed ? '' : consoleTab}
-                      onChange={(id) => handleOpenConsoleTab(id as 'testcases' | 'results' | 'compiler')}
+                      onChange={(id) => handleOpenConsoleTab(id as 'testcases' | 'custom' | 'results' | 'compiler')}
                       layoutId="problem-console-tabs-indicator"
                       variant="pill"
                       size="sm"
@@ -1488,7 +1513,7 @@ export const ProblemDetailPage: React.FC = () => {
                   {/* Console Body Content (Visible only when expanded, clean vertical fit) */}
                   {!isConsoleCollapsed && (
                     <div style={{ flex: 1, minHeight: 0, padding: '0.75rem 1rem', overflowY: 'auto', background: '#000000' }}>
-                      {consoleTab === 'testcases' ? (
+                      {consoleTab === 'custom' ? customEditor : consoleTab === 'testcases' ? (
                         /* TAB 1: Interactive Sample Testcases Navigator */
                         <div>
                           {/* Case Selector Pills */}
@@ -1578,7 +1603,7 @@ export const ProblemDetailPage: React.FC = () => {
                           {sampleRunning ? (
                             <div style={{ textAlign: 'center', padding: '1.5rem 1rem', color: 'var(--text-secondary)' }}>
                               <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 0.5rem', color: 'var(--accent-cyan)' }} />
-                              <p style={{ fontSize: '0.8125rem' }}>Executing code against sample cases...</p>
+                              <p style={{ fontSize: '0.8125rem' }}>{resultView === 'custom' ? 'Running custom input...' : 'Running public samples...'}</p>
                             </div>
                           ) : submitting ? (
                             <div style={{ textAlign: 'center', padding: '1.5rem 1rem', color: 'var(--text-secondary)' }}>
@@ -1937,7 +1962,7 @@ export const ProblemDetailPage: React.FC = () => {
                                 </div>
                               )}
                             </div>
-                          ) : sampleRun ? (
+                          ) : customOutput ? customOutput : sampleRun ? (
                       <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
                     ) : (
                             <div style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', textAlign: 'center', padding: '1.25rem 0' }}>

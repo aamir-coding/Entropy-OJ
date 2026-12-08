@@ -2,6 +2,7 @@ import { Worker, Job } from 'bullmq';
 import mongoose, { Schema, Document } from 'mongoose';
 import {
   JudgeJobPayload,
+  customInputSchema,
   QueueConfig,
   Verdicts,
   ALL_VERDICTS,
@@ -9,7 +10,7 @@ import {
   Verdict,
 } from '@entropy-oj/shared';
 import { redisConnectionOptions, redisClient } from '../config/redis';
-import { evaluateSubmission, evaluateSampleRun, evaluateAdminValidation } from '../sandbox/evaluator';
+import { evaluateSubmission, evaluateCustomRun, evaluateSampleRun, evaluateAdminValidation } from '../sandbox/evaluator';
 import { env } from '../config/env';
 
 interface ISolutionDoc extends Document {
@@ -141,6 +142,9 @@ export function createSubmissionWorker(): Worker<JudgeJobPayload> {
 
       // Fast-path: Sample test runs do not require database Solution records or evaluation locks
       if (job.data.isSampleRun) {
+        if (job.data.customInput !== undefined) {
+          return evaluateCustomRun(job.data, customInputSchema.parse(job.data.customInput));
+        }
         console.log(`[Worker] 🧪 Running sample cases for Problem ${job.data.problemId} (${job.data.language})`);
         const sampleCases = await TestCaseModel.find({ problem: job.data.problemId, isSample: true })
           .select('input output isSample order')

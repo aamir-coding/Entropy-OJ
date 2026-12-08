@@ -7,3 +7,6 @@
 .judge-block pre, .judge-difference pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow: auto; margin: .4rem 0 0; }
 .judge-difference { border-left: 3px solid var(--verdict-wa); }
 
+.judge-custom { display: grid; gap: .45rem; justify-items: start; color: var(--text-primary); font-size: .82rem; }
+.judge-custom textarea { box-sizing: border-box; width: 100%; min-height: 5rem; resize: vertical; font: inherit; font-family: monospace; padding: .6rem; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border-medium); border-radius: var(--radius-sm); }
+.judge-custom p { color: var(--text-secondary); margin: 0; }

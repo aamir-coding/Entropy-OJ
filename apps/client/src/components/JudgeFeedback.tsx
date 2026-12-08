@@ -11,7 +11,7 @@ export function OutputBlock({ label, value }: { label: string; value: string }) 
       try { await navigator.clipboard.writeText(value); setCopyState('Copied'); }
       catch { setCopyState('Select the text to copy'); }
     }}>{copyState || 'Copy'}</button></div>
-    <pre>{value === '' ? <em>Empty output</em> : value}</pre>
+    <pre>{value === '' ? <em>{label.toLowerCase().includes('input') ? 'Empty input' : 'Empty output'}</em> : value}</pre>
   </div>;
 }
 

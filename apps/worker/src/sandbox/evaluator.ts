@@ -5,6 +5,7 @@ import {
   JudgeJobPayload,
   JudgeExecutionResult,
   ISampleRunResponse,
+  ICustomRunResponse,
   ISampleCaseResult,
   IAdminValidateSolutionResponse,
   IAdminValidateTestCaseResult,
@@ -207,6 +208,35 @@ export async function evaluateSubmission(
       totalTestCases: testCases.length,
       passedTestCases: 0,
     };
+  } finally {
+    await sandbox.cleanup();
+  }
+}
+
+export async function evaluateCustomRun(job: JudgeJobPayload, input: string): Promise<ICustomRunResponse> {
+  const sandbox = await ProcessSandbox.create();
+  try {
+    await sandbox.prepareSourceFile(job.code, job.language);
+    const compilation = await sandbox.compile(job.language, 10000);
+    if (!compilation.success) {
+      return { kind: 'custom', status: Verdicts.COMPILATION_ERROR, stderr: compilation.compileOutput };
+    }
+    const result = await sandbox.runTestCase(input, job.language, job.timeLimitMs, job.memoryLimitKb);
+    const { metrics } = result;
+    let status: ICustomRunResponse['status'] = 'Completed';
+    if (result.isOomKilled || metrics.exitCode === 137 || metrics.processExitStatus === 137) {
+      status = Verdicts.MEMORY_LIMIT_EXCEEDED;
+    } else if (result.timedOut || metrics.cpuTimeMs > job.timeLimitMs || metrics.wallTimeSec * 1000 > job.timeLimitMs * 1.5) {
+      status = Verdicts.TIME_LIMIT_EXCEEDED;
+    } else if (metrics.maxRssKb > job.memoryLimitKb) {
+      status = Verdicts.MEMORY_LIMIT_EXCEEDED;
+    } else if (metrics.exitCode !== 0 || metrics.processExitStatus !== 0) {
+      status = Verdicts.RUNTIME_ERROR;
+    } else if (!result.hasMetrics) {
+      status = Verdicts.INTERNAL_ERROR;
+    }
+    return { kind: 'custom', status, stdout: result.actualOutput, stderr: result.stderr,
+      executionTimeMs: metrics.cpuTimeMs, memoryUsedKb: metrics.maxRssKb };
   } finally {
     await sandbox.cleanup();
   }

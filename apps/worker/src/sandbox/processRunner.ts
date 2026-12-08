@@ -117,6 +117,7 @@ export interface RunMetrics {
 }
 
 export interface RunExecutionResult {
+  hasMetrics: boolean;
   actualOutput: string;
   stderr: string;
   metrics: RunMetrics;
@@ -401,6 +402,7 @@ export class ProcessSandbox {
 
     return {
       actualOutput,
+      hasMetrics: /^PROCESS_EXIT_STATUS=/m.test(metricsRaw),
       stderr: stderr.slice(0, 16384),
       metrics,
       timedOut: timedOut || metrics.processExitStatus === 124,

@@ -10,7 +10,7 @@ import {
 } from '../controllers/submission.controller';
 import { requireAuth } from '../middlewares/auth.middleware';
 import { validateBody } from '../middlewares/validate.middleware';
-import { createSubmissionSchema, runSampleSchema } from '@entropy-oj/shared';
+import { createSubmissionSchema, runCustomSchema, runSampleSchema } from '@entropy-oj/shared';
 
 const router = Router();
 
@@ -41,6 +41,7 @@ const sampleRunLimiter = rateLimit({
 });
 
 // Live Sample Runner (dedicated rate limiter applied)
+router.post('/run-custom', requireAuth, sampleRunLimiter, validateBody(runCustomSchema), runSampleCases);
 router.post('/run', requireAuth, sampleRunLimiter, validateBody(runSampleSchema), runSampleCases);
 
 // Submit Code

@@ -131,7 +131,7 @@ export async function createSubmission(
  */
 export const runSampleCases = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { problemId, language, code } = req.body as RunSampleInput;
+    const { problemId, language, code, customInput } = req.body as RunSampleInput & { customInput?: string };
 
     const isStrictHexId = mongoose.Types.ObjectId.isValid(problemId) && /^[a-f\d]{24}$/i.test(problemId);
     const problemQuery = isStrictHexId
@@ -147,34 +147,30 @@ export const runSampleCases = async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    // Retrieve only sample test cases
-    const sampleCases = await TestCase.find({ problem: problem._id, isSample: true })
-      .sort({ order: 1 })
-      .lean();
-
-    if (!sampleCases || sampleCases.length === 0) {
-      res.status(400).json({
-        success: false,
-        error: 'No sample test cases available for this problem.',
-      });
-      return;
-    }
-
+    const payload = {
+      submissionId: 'sample-' + new mongoose.Types.ObjectId(),
+      problemId: problem._id.toString(),
+      userId: req.userId!,
+      code, language,
+      timeLimitMs: problem.timeLimitMs,
+      memoryLimitKb: problem.memoryLimitKb,
+      isSampleRun: true,
+    };
     try {
-      const response = await executeSampleRun(
-        {
-          submissionId: `sample-${new mongoose.Types.ObjectId()}`,
-          problemId: problem._id.toString(),
-          userId: req.userId || 'anonymous',
-          code,
-          language,
-          timeLimitMs: problem.timeLimitMs,
-          memoryLimitKb: problem.memoryLimitKb,
-          isSampleRun: true,
-        },
-        30000
-      );
-
+      if (customInput !== undefined) {
+        const result = await executeSampleRun({ ...payload, customInput }, 30000);
+        if (result.kind !== 'custom') {
+          res.status(503).json({ success: false, error: 'The worker does not support custom input yet.' });
+          return;
+        }
+        res.json({ success: true, data: result });
+        return;
+      }
+      if (!await TestCase.exists({ problem: problem._id, isSample: true })) {
+        res.status(400).json({ success: false, error: 'No public samples available for this problem.' });
+        return;
+      }
+      const response = await executeSampleRun(payload, 30000);
       if (env.FEATURE_AI_HINTS && req.userId) {
         try {
           response.hintRunId = await saveSampleHint(req.userId, problem._id.toString(), code, language, response);
@@ -190,14 +186,14 @@ export const runSampleCases = async (req: AuthRequest, res: Response): Promise<v
       console.error('[RunSample] Error running sample cases:', err);
       res.status(500).json({
         success: false,
-        error: 'Sample test run execution failed: ' + (err.message || 'Internal error'),
+        error: 'The judge could not complete this run. Please try again.',
       });
     }
   } catch (err: any) {
     console.error('[RunSample] Unexpected error in runSample controller:', err);
     res.status(500).json({
       success: false,
-      error: 'Sample test run failed: ' + (err.message || 'Internal error'),
+      error: 'Unable to start this run. Please try again.',
     });
   }
 };

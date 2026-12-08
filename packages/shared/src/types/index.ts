@@ -213,6 +213,7 @@ export interface JudgeJobPayload {
   timeLimitMs: number;
   memoryLimitKb: number;
   isSampleRun?: boolean;
+  customInput?: string;
   isAdminValidation?: boolean;
 }
 
@@ -247,6 +248,15 @@ export interface ISampleCaseResult extends IBaseTestCaseResult {
   executionTimeMs: number;
   memoryUsedKb: number;
   error?: string;
+}
+
+export interface ICustomRunResponse {
+  kind: 'custom';
+  status: 'Completed' | Exclude<Verdict, 'Pending' | 'Accepted' | 'Wrong Answer'>;
+  stdout?: string;
+  stderr?: string;
+  executionTimeMs?: number;
+  memoryUsedKb?: number;
 }
 
 export interface ISampleRunResponse {

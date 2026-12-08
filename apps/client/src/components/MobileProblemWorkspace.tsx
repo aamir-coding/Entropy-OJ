@@ -84,17 +84,19 @@ export interface MobileProblemWorkspaceProps {
   // Live results
   activeSubmission: ISubmissionResponse | null;
   submissionTimeoutMsg: string | null;
+  customEditor: React.ReactNode;
+  customOutput: React.ReactNode;
   sampleRun: ISampleRunResponse | null;
   runError: string | null;
   activeCaseIndex: number;
   setActiveCaseIndex: (idx: number) => void;
-  resultView: 'submission' | 'sample';
+  resultView: 'submission' | 'sample' | 'custom';
   currentSampleCase?: any;
   copiedInputIdx: number | null;
   handleCopyInput: (text: string, idx: number) => void;
   // Console tabs
-  consoleTab: 'testcases' | 'results' | 'compiler';
-  handleOpenConsoleTab: (tab: 'testcases' | 'results' | 'compiler') => void;
+  consoleTab: 'testcases' | 'custom' | 'results' | 'compiler';
+  handleOpenConsoleTab: (tab: 'testcases' | 'custom' | 'results' | 'compiler') => void;
   handleManualCheckStatus: () => void;
   // AI Hint
   hintState: {
@@ -149,6 +151,8 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
   handleSubmitCode,
   activeSubmission,
   submissionTimeoutMsg,
+  customEditor,
+  customOutput,
   sampleRun,
   runError,
   activeCaseIndex,
@@ -687,6 +691,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
               <Tabs
                 tabs={[
                   { id: 'testcases', label: 'Sample Cases', icon: <FileCode size={12} /> },
+                  { id: 'custom', label: 'Custom input', icon: <Terminal size={12} /> },
                   { id: 'results', label: 'Verdict & Results', icon: <Terminal size={12} /> },
                   ...(activeSubmission?.compileOutput
                     ? [
@@ -700,7 +705,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                     : []),
                 ]}
                 activeId={consoleTab}
-                onChange={(id) => handleOpenConsoleTab(id as 'testcases' | 'results' | 'compiler')}
+                onChange={(id) => handleOpenConsoleTab(id as 'testcases' | 'custom' | 'results' | 'compiler')}
                 layoutId="mobile-problem-console-tabs-indicator"
                 variant="pill"
                 size="sm"
@@ -709,7 +714,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
 
             {/* Console Body */}
             <div style={{ padding: '0.875rem' }}>
-              {consoleTab === 'testcases' ? (
+              {consoleTab === 'custom' ? customEditor : consoleTab === 'testcases' ? (
                 /* Sub-Tab 1: Interactive Sample Testcases */
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
@@ -789,7 +794,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                   ) : sampleRunning ? (
                     <div style={{ textAlign: 'center', padding: '2rem 1rem' }}>
                       <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 0.6rem', color: 'var(--accent-cyan)' }} />
-                      <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>Running sample test cases...</p>
+                      <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>{resultView === 'custom' ? 'Running custom input...' : 'Running public samples...'}</p>
                     </div>
                   ) : runError || (!activeSubmission && submissionTimeoutMsg && resultView === 'submission') ? (
                     <p role="alert">{runError || submissionTimeoutMsg}</p>
@@ -1082,7 +1087,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : sampleRun ? (
+                  ) : customOutput ? customOutput : sampleRun ? (
                       <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
                     ) : (
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', textAlign: 'center', padding: '1.5rem 0' }}>
@@ -1142,7 +1147,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
         <StatefulButton
           id="mobile-submit-solution-btn"
           onClick={onMobileSubmit}
-          disabled={submitting || isCodeEmpty}
+          disabled={submitting || sampleRunning || isCodeEmpty}
           state={submitButtonState}
           loadingText="Evaluating..."
           successText="Accepted"
