@@ -250,6 +250,7 @@ export interface ISampleCaseResult extends IBaseTestCaseResult {
 }
 
 export interface ISampleRunResponse {
+  hintRunId?: string;
   verdict: Verdict;
   compileOutput?: string;
   totalCases: number;

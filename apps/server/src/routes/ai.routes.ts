@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
   requestHint,
+  requestSampleHint,
+  sampleHintSchema,
   requestProblemReview,
   requestClassification,
   aiHintRequestSchema,
@@ -13,6 +15,7 @@ import { validateBody } from '../middlewares/validate.middleware';
 const router = Router();
 
 // Socratic Debug Hint Copilot (Student)
+router.post('/hints/sample', requireAuth, validateBody(sampleHintSchema), requestSampleHint);
 router.post('/hints', requireAuth, validateBody(aiHintRequestSchema), requestHint);
 
 // Approach & Complexity Classification on-demand (Student)

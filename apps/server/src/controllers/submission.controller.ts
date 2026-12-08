@@ -5,6 +5,7 @@ import { Problem } from '../models/Problem';
 import { TestCase } from '../models/TestCase';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { enqueueSubmission, executeSampleRun } from '../queues/submission.queue';
+import { saveSampleHint } from '../ai/hints/sampleRun';
 import { env } from '../config/env';
 import {
   CreateSubmissionInput,
@@ -174,6 +175,13 @@ export const runSampleCases = async (req: AuthRequest, res: Response): Promise<v
         30000
       );
 
+      if (env.FEATURE_AI_HINTS && req.userId) {
+        try {
+          response.hintRunId = await saveSampleHint(req.userId, problem._id.toString(), code, language, response);
+        } catch {
+          console.warn('[RunSample] Hint temporarily unavailable');
+        }
+      }
       res.status(200).json({
         success: true,
         data: response,
