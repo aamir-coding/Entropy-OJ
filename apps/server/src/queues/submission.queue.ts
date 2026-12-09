@@ -3,6 +3,7 @@ import {
   JudgeJobPayload,
   QueueConfig,
   ISampleRunResponse,
+  ICustomRunResponse,
   IAdminValidateSolutionResponse,
 } from '@entropy-oj/shared';
 import { redisConnectionOptions, redisClient } from '../config/redis';
@@ -49,7 +50,9 @@ export async function enqueueSubmission(payload: JudgeJobPayload): Promise<strin
   }
 }
 
-export async function executeSampleRun(payload: JudgeJobPayload, timeoutMs = 25000): Promise<ISampleRunResponse> {
+export function executeSampleRun(payload: JudgeJobPayload & { customInput: string }, timeoutMs?: number): Promise<ICustomRunResponse>;
+export function executeSampleRun(payload: JudgeJobPayload, timeoutMs?: number): Promise<ISampleRunResponse>;
+export async function executeSampleRun(payload: JudgeJobPayload, timeoutMs = 25000): Promise<ISampleRunResponse | ICustomRunResponse> {
   const redisStatus = redisClient.status;
   console.log(`[Queue] Enqueuing sample run for Problem ${payload.problemId} (Redis: ${redisStatus})`);
 
@@ -60,7 +63,7 @@ export async function executeSampleRun(payload: JudgeJobPayload, timeoutMs = 250
       removeOnFail: true,
     });
 
-    return (await job.waitUntilFinished(submissionQueueEvents, timeoutMs)) as ISampleRunResponse;
+    return (await job.waitUntilFinished(submissionQueueEvents, timeoutMs)) as ISampleRunResponse | ICustomRunResponse;
   } catch (err: any) {
     console.error(`[Queue] Sample run failed for Problem ${payload.problemId} (Redis: ${redisStatus}):`, err.message);
     throw err;

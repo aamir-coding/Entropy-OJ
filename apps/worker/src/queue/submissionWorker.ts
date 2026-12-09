@@ -2,6 +2,7 @@ import { Worker, Job } from 'bullmq';
 import mongoose, { Schema, Document } from 'mongoose';
 import {
   JudgeJobPayload,
+  customInputSchema,
   QueueConfig,
   Verdicts,
   ALL_VERDICTS,
@@ -9,7 +10,7 @@ import {
   Verdict,
 } from '@entropy-oj/shared';
 import { redisConnectionOptions, redisClient } from '../config/redis';
-import { evaluateSubmission, evaluateSampleRun, evaluateAdminValidation } from '../sandbox/evaluator';
+import { evaluateSubmission, evaluateCustomRun, evaluateSampleRun, evaluateAdminValidation } from '../sandbox/evaluator';
 import { env } from '../config/env';
 
 interface ISolutionDoc extends Document {
@@ -18,6 +19,7 @@ interface ISolutionDoc extends Document {
   code: string;
   language: string;
   verdict: Verdict;
+  failure?: import('@entropy-oj/shared').FailureEvidence;
   compileOutput?: string;
   executionTime?: number;
   memoryUsed?: number;
@@ -55,6 +57,7 @@ const solutionSchema = new Schema<ISolutionDoc>(
     code: { type: String, required: true },
     language: { type: String, enum: ALL_SUPPORTED_LANGUAGES, required: true },
     verdict: { type: String, enum: ALL_VERDICTS, default: Verdicts.PENDING },
+    failure: { type: Schema.Types.Mixed },
     compileOutput: { type: String },
     executionTime: { type: Number },
     memoryUsed: { type: Number },
@@ -139,6 +142,9 @@ export function createSubmissionWorker(): Worker<JudgeJobPayload> {
 
       // Fast-path: Sample test runs do not require database Solution records or evaluation locks
       if (job.data.isSampleRun) {
+        if (job.data.customInput !== undefined) {
+          return evaluateCustomRun(job.data, customInputSchema.parse(job.data.customInput));
+        }
         console.log(`[Worker] 🧪 Running sample cases for Problem ${job.data.problemId} (${job.data.language})`);
         const sampleCases = await TestCaseModel.find({ problem: job.data.problemId, isSample: true })
           .select('input output isSample order')
@@ -207,6 +213,7 @@ export function createSubmissionWorker(): Worker<JudgeJobPayload> {
         const updateFields = {
           verdict: result.verdict,
           compileOutput: result.compileOutput,
+          failure: result.failure,
           executionTime: result.executionTime,
           memoryUsed: result.memoryUsed,
           failedTestCaseNumber: result.failedTestCaseNumber,

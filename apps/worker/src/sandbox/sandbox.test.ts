@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { ProcessSandbox, parseMetrics } from './processRunner';
-import { evaluateSubmission } from './evaluator';
+import { evaluateSubmission, evaluateCustomRun } from './evaluator';
 import { Verdicts, SupportedLanguages } from '@entropy-oj/shared';
 import mongoose from 'mongoose';
 
@@ -88,6 +88,30 @@ describe('Process Sandbox & Evaluator Engine Tests', () => {
     } catch {
       console.warn('[Test] Compiler toolchain not available; skipping live execution tests.');
       isToolchainAvailable = false;
+    }
+  });
+
+  it('distinguishes incomplete, limited and successful custom executions', async t => {
+    const sandbox = await ProcessSandbox.create();
+    try {
+      t.mock.method(ProcessSandbox, 'create', async () => sandbox);
+      t.mock.method(sandbox, 'prepareSourceFile', async () => {});
+      t.mock.method(sandbox, 'compile', async () => ({ success: true, compileOutput: '', exitCode: 0 }));
+      const metrics = parseMetrics('WALL_SEC=0.1\nUSER_SEC=0.01\nMAX_RSS_KB=128\nPROCESS_EXIT_STATUS=0');
+      const execution = { actualOutput: '', stderr: '', hasMetrics: true, metrics, isOomKilled: false, timedOut: false };
+      t.mock.method(sandbox, 'runTestCase', async () => execution);
+      const job = { submissionId: 'custom', userId: 'u', problemId: 'p', code: 'pass',
+        language: SupportedLanguages.PYTHON, timeLimitMs: 1000, memoryLimitKb: 8192 };
+      assert.equal((await evaluateCustomRun(job, '')).status, 'Completed');
+      execution.timedOut = true;
+      assert.equal((await evaluateCustomRun(job, '')).status, Verdicts.TIME_LIMIT_EXCEEDED);
+      execution.isOomKilled = true;
+      assert.equal((await evaluateCustomRun(job, '')).status, Verdicts.MEMORY_LIMIT_EXCEEDED);
+      execution.timedOut = execution.isOomKilled = false;
+      execution.hasMetrics = false;
+      assert.equal((await evaluateCustomRun(job, '')).status, Verdicts.INTERNAL_ERROR);
+    } finally {
+      await sandbox.cleanup();
     }
   });
 

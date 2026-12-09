@@ -7,6 +7,7 @@ export interface ISolutionDocument extends Document {
   code: string;
   language: SupportedLanguage;
   verdict: Verdict;
+  failure?: import('@entropy-oj/shared').FailureEvidence;
   compileOutput?: string;
   executionTime?: number;
   memoryUsed?: number;
@@ -78,6 +79,7 @@ const solutionSchema = new Schema<ISolutionDocument>(
       default: Verdicts.PENDING,
       index: true,
     },
+    failure: { type: Schema.Types.Mixed },
     compileOutput: {
       type: String,
       maxlength: 65536,

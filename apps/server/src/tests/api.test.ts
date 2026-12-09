@@ -6,6 +6,8 @@ import { createApp } from '../app';
 import { connectDB, disconnectDB } from '../config/db';
 import { User } from '../models/User';
 import { Problem } from '../models/Problem';
+import { TestCase } from '../models/TestCase';
+import { hintService } from '../ai/hints/hintService';
 import { Solution } from '../models/Solution';
 import { redisClient } from '../config/redis';
 
@@ -67,8 +69,9 @@ describe('Server REST API Integration Tests', () => {
   after(async () => {
     if (server) server.close();
     if (isServicesAvailable) {
-      const { submissionQueue } = await import('../queues/submission.queue');
-      await submissionQueue.close();
+      const { submissionQueue, submissionQueueEvents } = await import('../queues/submission.queue');
+      const { aiQueue } = await import('../queues/ai.queue');
+      await Promise.all([submissionQueue.close(), submissionQueueEvents.close(), aiQueue.close()]);
       await disconnectDB();
       try {
         await redisClient.quit();
@@ -237,6 +240,83 @@ describe('Server REST API Integration Tests', () => {
     assert.strictEqual(res.data.data.passedCases, 0);
     assert.strictEqual(res.data.data.sampleResults[0].actualOutput.trim(), 'Hello World');
     assert.strictEqual(res.data.data.sampleResults[0].passed, false);
+  });
+
+  it('keeps custom runs ungraded and sample hints tied to the failed public run', async (t) => {
+    if (!isServicesAvailable) return t.skip('MongoDB/Redis unavailable');
+    const problem = await Problem.create({
+      problemCode: 'run-feedback-' + Date.now(), name: 'Echo', statement: 'Echo stdin.', difficulty: 'Easy',
+      sampleCases: [{ input: 'public', output: 'public' }],
+    });
+    const problemId = problem._id.toString();
+    const body = { problemId, language: 'python', code: 'import sys\nsys.stdout.write(sys.stdin.read())' };
+    const headers = { Cookie: authCookie };
+    try {
+      await TestCase.create({ problem: problemId, input: 'public', output: 'public', isSample: true, order: 1 });
+      const marker = 'private-fixture-for-regression';
+      await TestCase.create({ problem: problemId, input: marker, output: marker, isSample: false, order: 2 });
+      for (const customInput of ['', '  a\n\nlast line  ']) {
+        const run = await postJson('/api/submissions/run-custom', { ...body, customInput }, headers);
+        assert.equal(run.status, 200);
+        assert.equal(run.data.data.status, 'Completed');
+        assert.equal(run.data.data.stdout, customInput);
+        assert.equal(run.data.data.verdict, undefined);
+      }
+      const oversized = await postJson('/api/submissions/run-custom', { ...body, customInput: 'abc'.repeat(12000) }, headers);
+      assert.equal(oversized.status, 400);
+      const accepted = await postJson('/api/submissions/run', body, headers);
+      assert.equal(accepted.data.data.verdict, 'Accepted');
+      assert.equal(accepted.data.data.hintRunId, undefined);
+      const failing = { ...body, code: 'print("different")' };
+      const wrong = await postJson('/api/submissions/run', failing, headers);
+      const runId = wrong.data.data.hintRunId;
+      assert.ok(runId);
+      const spy = t.mock.method(hintService, 'getHint', async () => ({ hint: 'Check the comparison.' }));
+      const hint = await postJson('/api/ai/hints/sample', { runId }, headers);
+      assert.equal(hint.status, 200);
+      const context = spy.mock.calls[0].arguments[0];
+      assert.ok(context?.publicFailure);
+      assert.equal(context.code, failing.code);
+      assert.ok(context.publicFailure.includes('different'));
+      assert.ok(!JSON.stringify(context).includes(marker));
+      assert.equal((await postJson('/api/ai/hints/sample', { runId })).status, 401);
+      const foreignUser = await postJson('/api/auth/register', {
+        email: 'hint-reader-' + Date.now() + '@example.test', password: 'SamplePass123!', fullName: 'Hint Reader',
+      });
+      const cookie = foreignUser.headers.get('set-cookie');
+      assert.ok(cookie);
+      assert.equal((await postJson('/api/ai/hints/sample', { runId }, { Cookie: cookie.split(';')[0] })).status, 404);
+      const compile = await postJson('/api/submissions/run', { ...body, code: 'def invalid(' }, headers);
+      assert.equal(compile.data.data.verdict, 'Compilation Error');
+      assert.ok(compile.data.data.compileOutput);
+      assert.ok(compile.data.data.hintRunId);
+      assert.equal(await Solution.countDocuments({ problem: problemId }), 0);
+      assert.equal((await Problem.findById(problemId))?.totalSubmissions, 0);
+      const submitAndPoll = async (code: string) => {
+        const submission = await postJson('/api/submissions', { ...body, code }, headers);
+        assert.equal(submission.status, 201);
+        const deadline = Date.now() + 30000;
+        do {
+          const reply = await getJson('/api/submissions/' + submission.data.data.submissionId, headers);
+          assert.equal(reply.status, 200);
+          if (reply.data.data.verdict !== 'Pending') return reply.data.data;
+          await new Promise(resolve => setTimeout(resolve, 150));
+        } while (Date.now() < deadline);
+        throw Error('Local judge did not finish');
+      };
+      const publicFail = await submitAndPoll(failing.code);
+      assert.equal(publicFail.failure.sample.actualOutput.trim(), 'different');
+      assert.equal(publicFail.failure.sample.input, 'public');
+      const hiddenFail = await submitAndPoll('s = input()\nif s == "public": print(s)\nelse: raise ValueError(s)');
+      assert.equal(hiddenFail.verdict, 'Runtime Error');
+      assert.equal(hiddenFail.passedTestCases, 1);
+      assert.deepEqual(hiddenFail.failure, { caseKind: 'hidden' });
+      assert.ok(!JSON.stringify(hiddenFail).includes(marker));
+    } finally {
+      await TestCase.deleteMany({ problem: problemId });
+      await Solution.deleteMany({ problem: problemId });
+      await Problem.deleteOne({ _id: problemId });
+    }
   });
 
   it('GET /api/submissions/problem/:problemId should return submissions with code and metadata', async (t) => {
