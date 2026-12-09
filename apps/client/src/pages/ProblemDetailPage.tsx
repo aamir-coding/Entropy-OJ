@@ -1460,7 +1460,7 @@ export const ProblemDetailPage: React.FC = () => {
                         { id: 'testcases', label: 'Sample Cases', icon: <FileCode size={13} /> },
                         { id: 'custom', label: 'Custom input', icon: <Terminal size={12} /> },
                         { id: 'results', label: 'Verdict & Results', icon: <Terminal size={13} /> },
-                        ...(activeSubmission?.compileOutput
+                        ...(activeSubmission?.verdict === Verdicts.COMPILATION_ERROR && activeSubmission.compileOutput
                           ? [
                               {
                                 id: 'compiler',
@@ -1963,8 +1963,8 @@ export const ProblemDetailPage: React.FC = () => {
                               )}
                             </div>
                           ) : customOutput ? customOutput : sampleRun ? (
-                      <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
-                    ) : (
+                            <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
+                          ) : (
                             <div style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', textAlign: 'center', padding: '1.25rem 0' }}>
                               Click <strong>"Run Samples"</strong> to test code against public examples, or <strong>"Submit Solution"</strong> to evaluate against all test cases.
                             </div>

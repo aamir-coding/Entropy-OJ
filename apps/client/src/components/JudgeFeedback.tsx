@@ -63,8 +63,8 @@ export function SampleFeedback({ run, index, select, limits }: {
       <button type="button" key={item.caseIndex} aria-pressed={i === index} className={'case-pill-btn ' + (i === index ? 'active ' : '') + (item.passed ? 'passed' : 'failed')} onClick={() => select(i)}>
         Sample {item.caseIndex} &middot; {item.passed ? 'Passed' : item.verdict}
       </button>)}</div>
-    {run.hintRunId && <SampleHint key={run.hintRunId} id={run.hintRunId} />}
     {result && <div key={result.caseIndex}><VerdictBadge verdict={result.verdict} /><Guidance verdict={result.verdict} limits={limits} /><CaseDetails result={result} /></div>}
+    {run.hintRunId && <SampleHint key={run.hintRunId} id={run.hintRunId} />}
   </section>;
 }
 

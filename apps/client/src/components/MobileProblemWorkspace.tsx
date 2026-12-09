@@ -43,7 +43,6 @@ import {
   Brain,
   Lightbulb,
   AlertCircle,
-  XCircle,
 } from 'lucide-react';
 import { EntropyAiIcon } from './icons/EntropyAiIcon';
 
@@ -693,7 +692,7 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                   { id: 'testcases', label: 'Sample Cases', icon: <FileCode size={12} /> },
                   { id: 'custom', label: 'Custom input', icon: <Terminal size={12} /> },
                   { id: 'results', label: 'Verdict & Results', icon: <Terminal size={12} /> },
-                  ...(activeSubmission?.compileOutput
+                  ...(activeSubmission?.verdict === Verdicts.COMPILATION_ERROR && activeSubmission.compileOutput
                     ? [
                         {
                           id: 'compiler',
@@ -1088,8 +1087,8 @@ export const MobileProblemWorkspace: React.FC<MobileProblemWorkspaceProps> = ({
                       )}
                     </div>
                   ) : customOutput ? customOutput : sampleRun ? (
-                      <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
-                    ) : (
+                    <SampleFeedback run={sampleRun} index={activeCaseIndex} select={setActiveCaseIndex} limits={problem} />
+                  ) : (
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', textAlign: 'center', padding: '1.5rem 0' }}>
                       Click <strong>"Run Samples"</strong> to test code, or <strong>"Submit Solution"</strong> for full evaluation.
                     </div>
