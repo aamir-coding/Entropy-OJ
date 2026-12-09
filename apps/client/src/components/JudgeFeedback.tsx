@@ -67,4 +67,3 @@ export function SampleFeedback({ run, index, select, limits }: {
     {run.hintRunId && <SampleHint key={run.hintRunId} id={run.hintRunId} />}
   </section>;
 }
-

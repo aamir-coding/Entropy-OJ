@@ -33,4 +33,3 @@ export async function getSampleHint(userId: string, id: string): Promise<SampleH
   const value = await redisClient.get(`hint:sample:${userId}:${id}`);
   return value ? JSON.parse(value) : null;
 }
-

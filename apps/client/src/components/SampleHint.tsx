@@ -30,4 +30,3 @@ export function SampleHint({ id }: { id: string }) {
     {error && <p role="alert">{error}</p>}
   </aside>;
 }
-

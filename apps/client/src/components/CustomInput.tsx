@@ -26,4 +26,3 @@ export function CustomResult({ result, input }: { result: ICustomRunResponse; in
     {result.stderr && <OutputBlock label={result.status === 'Compilation Error' ? 'Compiler diagnostic' : 'Standard error'} value={result.stderr} />}
   </section>;
 }
-
