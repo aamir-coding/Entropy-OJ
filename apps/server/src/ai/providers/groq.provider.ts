@@ -71,7 +71,7 @@ export class GroqProvider implements AIProvider {
             Authorization: `Bearer ${this.apiKey}`,
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(30000),
+          signal: params.signal ? AbortSignal.any([params.signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
         });
 
         if (!res.ok) {
@@ -113,7 +113,7 @@ export class GroqProvider implements AIProvider {
             : undefined,
         };
       },
-      { maxRetries: 2, providerName: this.name }
+      { maxRetries: 2, signal: params.signal, providerName: this.name }
     );
   }
 }

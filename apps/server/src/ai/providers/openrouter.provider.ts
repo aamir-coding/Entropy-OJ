@@ -64,6 +64,7 @@ export class OpenRouterProvider implements AIProvider {
     let lastError: Error | null = null;
 
     for (const model of candidateModels) {
+      params.signal?.throwIfAborted();
       try {
         const result = await this.executeSingleModelCall(model, params);
         return result;
@@ -103,7 +104,7 @@ export class OpenRouterProvider implements AIProvider {
             'X-Title': 'Entropy',
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(30000),
+          signal: params.signal ? AbortSignal.any([params.signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
         });
 
         if (!res.ok) {
@@ -152,7 +153,7 @@ export class OpenRouterProvider implements AIProvider {
             : undefined,
         };
       },
-      { maxRetries: 1, providerName: `${this.name}:${model}` }
+      { maxRetries: 1, signal: params.signal, providerName: `${this.name}:${model}` }
     );
   }
 }

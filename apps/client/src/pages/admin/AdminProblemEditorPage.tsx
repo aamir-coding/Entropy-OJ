@@ -162,11 +162,12 @@ You may assume that each input would have **exactly one solution**, and you may 
     try {
       setIsReviewing(true);
       setReviewError(null);
+      setReviewResult(null);
       const res = await api.post('/ai/review', {
         problemId: id,
         referenceSolution: valCode,
         referenceSolutionLanguage: valLanguage,
-      });
+      }, { timeout: 75_000 });
       if (res.data.success) {
         setReviewResult(res.data.data);
       } else {

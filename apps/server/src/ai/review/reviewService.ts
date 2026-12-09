@@ -25,6 +25,8 @@ export interface ProblemReviewOptions {
 }
 
 export class ReviewService {
+  constructor(private readonly timeoutMs = 48_000) {}
+
   async reviewProblem(options: ProblemReviewOptions): Promise<IProblemReviewResponse> {
     // 1. Check Feature Flag
     if (!env.FEATURE_AI_REVIEW) {
@@ -80,6 +82,7 @@ You MUST return a JSON object with this exact schema:
 }
 
 CRITICAL RULES:
+- Give at most three concise findings per category. Use an empty array when there are no findings.
 - Output ONLY valid, parseable JSON matching the schema. Do not enclose in markdown ticks if json mode is active.
 - For large adversarial test inputs, provide plain strings or truncated summaries (e.g. "20000\\n100000 0 ... 0 100000"). DO NOT write code expressions like "+" or ".repeat()" in JSON strings.
 - Escape all backslashes in mathematical formulas (e.g. \\\\le, \\\\cdot, \\\\sum, \\\\text).
@@ -123,22 +126,37 @@ Please perform a thorough audit and return the structured JSON review findings.`
       ? [options.customProvider]
       : [getProvider('gemini'), getProvider('groq'), getProvider('openrouter')];
 
-    let lastError: any = null;
+    const deadline = Date.now() + this.timeoutMs;
 
     for (let i = 0; i < providersToUse.length; i++) {
       const currentProvider = providersToUse[i];
       const isLast = i === providersToUse.length - 1;
 
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      // An early failure leaves its unused time for the remaining providers.
+      const budgetMs = Math.ceil(remainingMs / (providersToUse.length - i));
+      const controller = new AbortController();
+      let timer: NodeJS.Timeout | undefined;
+      const expired = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error('Review provider exceeded its time budget');
+          controller.abort(error);
+          reject(error);
+        }, budgetMs);
+      });
+
       try {
         console.log(`[ReviewService] 🤖 Sending problem review to provider '${currentProvider.name}'...`);
         const startTime = Date.now();
-        const completion = await currentProvider.chatCompletion({
+        const completion = await Promise.race([expired, currentProvider.chatCompletion({
+          signal: controller.signal,
           model: '',
           messages,
           temperature: 0.2,
           maxTokens: 8192,
           responseFormat: 'json',
-        });
+        })]);
 
         const elapsed = Date.now() - startTime;
         console.log(`[ReviewService] ⚡ Provider '${currentProvider.name}' responded in ${elapsed}ms`);
@@ -157,22 +175,18 @@ Please perform a thorough audit and return the structured JSON review findings.`
           overallAssessment: parsed.overallAssessment || 'Problem review audit completed.',
         };
       } catch (err: any) {
-        lastError = err;
         console.warn(
           `[ReviewService] Provider '${currentProvider.name}' failed during review or parse (${err.message}). ${
             isLast ? 'No remaining fallback providers.' : `Cascading to fallback provider '${providersToUse[i + 1].name}'...`
           }`
         );
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    console.error('[ReviewService] All AI review providers failed:', lastError?.message);
-    throw new AIProviderError(
-      'AI review returned invalid structured format. Please retry.',
-      lastError?.statusCode || 502
-    );
+    throw new AIProviderError('The AI providers could not complete the audit. Please retry.', 503);
   }
 }
 
 export const reviewService = new ReviewService();
-

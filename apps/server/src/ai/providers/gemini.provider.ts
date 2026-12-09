@@ -58,6 +58,7 @@ export class GeminiProvider implements AIProvider {
     let lastError: Error | null = null;
 
     for (const model of candidateModels) {
+      params.signal?.throwIfAborted();
       try {
         const result = await this.executeSingleModelCall(model, params);
         return result;
@@ -109,7 +110,7 @@ export class GeminiProvider implements AIProvider {
             'x-goog-api-key': this.apiKey || '',
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(30000),
+          signal: params.signal ? AbortSignal.any([params.signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
         });
 
         if (!res.ok) {
@@ -153,7 +154,7 @@ export class GeminiProvider implements AIProvider {
             : undefined,
         };
       },
-      { maxRetries: 2, providerName: this.name }
+      { maxRetries: 2, signal: params.signal, providerName: this.name }
     );
   }
 }

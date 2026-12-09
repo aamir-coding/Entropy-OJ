@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
-import { Solution } from '../models/Solution';
+import { Solution, savedClassification, legacyGuessFilters } from '../models/Solution';
 import { Problem } from '../models/Problem';
 import { TestCase } from '../models/TestCase';
 import { AuthRequest } from '../middlewares/auth.middleware';
@@ -252,7 +252,7 @@ export const getSubmissionById = async (
         failedTestCaseNumber: solution.failedTestCaseNumber,
         totalTestCases: solution.totalTestCases,
         passedTestCases: solution.passedTestCases,
-        classification: solution.classification,
+        classification: savedClassification(solution.classification),
         submittedAt: solution.submittedAt,
         code: solution.code,
       },
@@ -317,7 +317,7 @@ export async function getUserSubmissions(
         memoryUsed: sub.memoryUsed,
         passedTestCases: sub.passedTestCases,
         totalTestCases: sub.totalTestCases,
-        classification: sub.classification,
+        classification: savedClassification(sub.classification),
         submittedAt: sub.submittedAt,
         code: sub.code,
       }));
@@ -369,7 +369,7 @@ export async function getProblemSubmissions(
 
     res.status(200).json({
       success: true,
-      data: submissions,
+      data: submissions.map(sub => ({ ...sub, classification: savedClassification(sub.classification) })),
     });
   } catch (error) {
     next(error);
@@ -446,6 +446,7 @@ export async function getUserSolvedProblems(
             user: new mongoose.Types.ObjectId(targetUserId),
             verdict: Verdicts.ACCEPTED,
             'classification.approach': { $exists: true, $ne: null },
+            $nor: legacyGuessFilters,
           },
         },
         {

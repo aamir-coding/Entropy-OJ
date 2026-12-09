@@ -2,10 +2,11 @@ import { Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { AuthRequest } from '../middlewares/auth.middleware';
-import { Solution } from '../models/Solution';
+import { Solution, savedClassification } from '../models/Solution';
 import { Problem } from '../models/Problem';
 import { TestCase } from '../models/TestCase';
 import { hintService } from '../ai/hints/hintService';
+import { AIProviderError } from '../ai/providers';
 import { reviewService } from '../ai/review/reviewService';
 import { classifyService } from '../ai/classify/classifyService';
 import {
@@ -171,6 +172,10 @@ export async function requestProblemReview(
       data: reviewFindings,
     } as ApiResponse<IProblemReviewResponse>);
   } catch (error) {
+    if (error instanceof AIProviderError && error.statusCode === 503) {
+      res.status(503).json({ success: false, error: error.message } as ApiResponse);
+      return;
+    }
     next(error);
   }
 }
@@ -225,7 +230,7 @@ export async function requestClassification(
     }
 
     // If already classified, return existing classification
-    if (solution.classification && solution.classification.approach) {
+    if (savedClassification(solution.classification)) {
       res.status(200).json({
         success: true,
         data: solution.classification,

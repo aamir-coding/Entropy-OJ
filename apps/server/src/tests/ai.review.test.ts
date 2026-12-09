@@ -2,7 +2,7 @@ process.env.NODE_ENV = 'test';
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { ReviewService } from '../ai/review/reviewService';
-import { AIProvider, ChatCompletionParams, ChatCompletionResult } from '../ai/providers';
+import { AIProviderError, getProvider, AIProvider, ChatCompletionParams, ChatCompletionResult } from '../ai/providers';
 
 class MockGeminiReviewProvider implements AIProvider {
   readonly name = 'mock-gemini';
@@ -64,5 +64,39 @@ describe('AI Problem-Setting QA Review Service Tests', () => {
 
     // Verify full package (including hidden test cases) is included in prompt for admin QA audit
     assert.strictEqual(mockProvider.lastPrompt.includes('5 10\n1 2 3 7 9'), true);
+  });
+
+  const audit = {
+    problemCode: 'sum', problemName: 'Sum', statement: 'Add two integers.', difficulty: 'Easy',
+    tags: [], timeLimitMs: 1000, memoryLimitKb: 65536, sampleCases: [], testCases: [],
+  };
+
+  it('aborts a slow primary and returns findings from the next provider', async (t) => {
+    let signal: AbortSignal | undefined;
+    t.mock.method(getProvider('gemini'), 'chatCompletion', (params: ChatCompletionParams) => {
+      signal = params.signal;
+      return new Promise(() => {});
+    });
+    const mockReview = new MockGeminiReviewProvider();
+    const fallback = t.mock.method(getProvider('groq'), 'chatCompletion', mockReview.chatCompletion.bind(mockReview));
+    const result = await new ReviewService(300).reviewProblem(audit);
+    assert.strictEqual(signal?.aborted, true);
+    assert.strictEqual(fallback.mock.callCount(), 1);
+    assert.match(result.overallAssessment, /Solid problem package/);
+  });
+
+  it('returns a retryable service error when every provider stalls', { timeout: 2000 }, async (t) => {
+    const signals: AbortSignal[] = [];
+    for (const name of ['gemini', 'groq', 'openrouter'] as const) {
+      t.mock.method(getProvider(name), 'chatCompletion', (params: ChatCompletionParams) => {
+        signals.push(params.signal!);
+        return new Promise(() => {});
+      });
+    }
+    await assert.rejects(new ReviewService(300).reviewProblem(audit), (error) =>
+      error instanceof AIProviderError && error.statusCode === 503
+    );
+    assert.strictEqual(signals.length, 3);
+    assert.ok(signals.every(signal => signal.aborted));
   });
 });

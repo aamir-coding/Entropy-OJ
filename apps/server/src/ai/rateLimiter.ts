@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import Redis from 'ioredis';
 import { AIProviderError } from './providers/types';
 
@@ -277,6 +278,7 @@ export class PerUserQuota {
 export async function withDynamicBackoff<T>(
   fn: () => Promise<T>,
   options: {
+    signal?: AbortSignal;
     maxRetries?: number;
     initialDelayMs?: number;
     maxDelayMs?: number;
@@ -291,6 +293,7 @@ export async function withDynamicBackoff<T>(
   let attempt = 0;
 
   while (true) {
+    options.signal?.throwIfAborted();
     try {
       return await fn();
     } catch (error: any) {
@@ -318,7 +321,7 @@ export async function withDynamicBackoff<T>(
         `[${provider}] Attempt ${attempt} failed with ${error.message || 'error'}. Backing off for ${Math.round(waitMs)}ms...`
       );
 
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      await delay(waitMs, undefined, { signal: options.signal });
     }
   }
 }

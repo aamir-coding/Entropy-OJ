@@ -13,9 +13,40 @@ export interface ISolutionDocument extends Document {
   failedTestCaseNumber?: number;
   totalTestCases?: number;
   passedTestCases?: number;
-  classification?: IApproachClassification;
+  classification?: IApproachClassification & { source?: 'ai' };
   submittedAt: Date;
 }
+
+// Older records have no source marker. Only these exact triples could come from the old heuristic.
+const legacyGuesses = [
+  ['Direct Simulation / Iterative Search', 'O(N)', 'O(1)'],
+  ['Hash Table / Frequency Map', 'O(N)', 'O(N)'],
+  ['Stack / Monotonic LIFO', 'O(N)', 'O(N)'],
+  ['Binary Search / Divide and Conquer', 'O(log N)', 'O(1)'],
+  ['Sliding Window / Monotonic Deque', 'O(N)', 'O(K)'],
+  ['Dynamic Programming', 'O(N)', 'O(N)'],
+  ['Graph Traversal (BFS / DFS)', 'O(V + E)', 'O(V)'],
+  ['Two Pointers', 'O(N)', 'O(1)'],
+  ['Min-Heap / Priority Queue', 'O(N log K)', 'O(K)'],
+  ['Backtracking / State-Space Search', 'O(N!)', 'O(N)'],
+];
+
+export function savedClassification(value: ISolutionDocument['classification']) {
+  if (!value?.approach) return undefined;
+  if (value.source === 'ai' || value.relatedProblemCode) return value;
+  const possibleGuess = legacyGuesses.some(([approach, time, space]) =>
+    value.approach === approach && value.timeComplexity === time && value.spaceComplexity === space
+  );
+  return possibleGuess ? undefined : value;
+}
+
+export const legacyGuessFilters = legacyGuesses.map(([approach, time, space]) => ({
+  'classification.source': { $ne: 'ai' },
+  'classification.relatedProblemCode': null,
+  'classification.approach': approach,
+  'classification.timeComplexity': time,
+  'classification.spaceComplexity': space,
+}));
 
 const solutionSchema = new Schema<ISolutionDocument>(
   {
@@ -69,6 +100,7 @@ const solutionSchema = new Schema<ISolutionDocument>(
       default: 0,
     },
     classification: {
+      source: { type: String, enum: ['ai'] },
       approach: { type: String },
       timeComplexity: { type: String },
       spaceComplexity: { type: String },

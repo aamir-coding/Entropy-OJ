@@ -5,6 +5,7 @@ export interface ChatMessage {
 
 export interface ChatCompletionParams {
   model: string;
+  signal?: AbortSignal;
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
