@@ -24,6 +24,10 @@ export const baseSubmissionSchema = z.object({
 
 export const createSubmissionSchema = baseSubmissionSchema;
 export const runSampleSchema = baseSubmissionSchema;
+export const customInputSchema = z.string().max(ExecutionLimits.MAX_CUSTOM_INPUT_BYTES)
+  .refine(value => textEncoder.encode(value).length <= ExecutionLimits.MAX_CUSTOM_INPUT_BYTES,
+    'Custom input cannot exceed 32 KB');
+export const runCustomSchema = baseSubmissionSchema.extend({ customInput: customInputSchema });
 
 export type BaseSubmissionInput = z.infer<typeof baseSubmissionSchema>;
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;

@@ -5,6 +5,7 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import { Solution } from '../models/Solution';
 import { Problem } from '../models/Problem';
 import { TestCase } from '../models/TestCase';
+import { getSampleHint } from '../ai/hints/sampleRun';
 import { hintService } from '../ai/hints/hintService';
 import { reviewService } from '../ai/review/reviewService';
 import { classifyService } from '../ai/classify/classifyService';
@@ -22,6 +23,31 @@ import {
 export const aiHintRequestSchema = z.object({
   submissionId: z.string().min(1, 'Submission identifier is required').max(100),
 });
+
+export const sampleHintSchema = z.object({ runId: z.string().uuid() });
+
+export async function requestSampleHint(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = req.userId!;
+    const context = await getSampleHint(userId, req.body.runId);
+    if (!context) {
+      res.status(404).json({ success: false, error: 'This sample run is unavailable. Run the samples again for a new hint.' });
+      return;
+    }
+    const problem = await Problem.findById(context.problemId).select('name problemCode statement sampleCases').lean();
+    if (!problem) {
+      res.status(404).json({ success: false, error: 'Problem no longer available.' });
+      return;
+    }
+    const data = await hintService.getHint({
+      ...context, userId, problemCode: problem.problemCode, problemName: problem.name,
+      statement: problem.statement, sampleCases: problem.sampleCases,
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export const aiClassifyRequestSchema = z.object({
   submissionId: z.string().min(1, 'Submission identifier is required').max(100),
@@ -99,7 +125,9 @@ export async function requestHint(
       code: solution.code,
       language: solution.language,
       verdict: solution.verdict,
-      compileOutput: solution.compileOutput,
+      compileOutput: solution.verdict === Verdicts.COMPILATION_ERROR
+        ? solution.compileOutput
+        : solution.failure?.sample?.error,
     });
 
     res.status(200).json({

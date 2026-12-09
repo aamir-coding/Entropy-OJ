@@ -17,6 +17,7 @@ export interface HintServiceOptions {
   language: string;
   verdict: Verdict;
   compileOutput?: string;
+  publicFailure?: string;
   customProviders?: AIProvider[]; // For testing / mock injection
 }
 
@@ -32,10 +33,11 @@ export class HintService {
     );
   }
 
-  private getCacheKey(problemId: string, code: string, verdict: string): string {
+  private getCacheKey(options: HintServiceOptions): string {
     const hash = crypto
       .createHash('sha256')
-      .update(`${problemId}:${code.trim()}:${verdict}`)
+      .update(JSON.stringify([options.userId, options.problemId, options.language, options.code,
+        options.verdict, options.publicFailure, options.compileOutput, options.statement, options.sampleCases]))
       .digest('hex');
     return `ai:hint:cache:${hash}`;
   }
@@ -68,7 +70,7 @@ export class HintService {
     }
 
     // 3. Cache Check (Identical problem + code + verdict)
-    const cacheKey = this.getCacheKey(options.problemId, options.code, options.verdict);
+    const cacheKey = this.getCacheKey(options);
     try {
       const cachedHint = await redisClient.get(cacheKey);
       if (cachedHint) {
@@ -115,6 +117,7 @@ CRITICAL GUARANTEES & RULES:
 ${options.statement}
 
 ${sampleCasesSummary ? `Public Samples:\n${sampleCasesSummary}\n` : ''}
+${options.publicFailure ? 'First failed public sample: ' + options.publicFailure : ''}
 Student Language: ${options.language}
 Student Code:
 ${options.code}
